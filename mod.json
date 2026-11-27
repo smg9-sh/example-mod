@@ -1,16 +1,16 @@
 {
-	"geode": "$6.0.0",
+	"geode": "v6.0.0",
 	"gd": {
 		"win": "2.2091",
 		"android": "2.2091",
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"id": "$Treasure_Hunters",
-	"name": "$Pirate Token",
-	"version": "$1.0.0",
-	"developer": "$Steven999MSTK",
-	"description": "$Go Pirate Token Hunting BOIII ☠️☠️☠️ (nah, jk. this mod adds the fortnite treasure hunters rewards to daily chests. test your luck!)",
+	"id": "steven999mstk.treasure_hunters",
+	"name": "Pirate Token",
+	"version": "v1.0.0",
+	"developer": "Steven999MSTK",
+	"description": "Go Pirate Token Hunting BOIII ☠️☠️☠️ (nah, jk. this mod adds the fortnite treasure hunters rewards to daily chests. test your luck!)",
 	"dependencies": {
 		"geode.node-ids": ">=v1.23.3"
 	}
