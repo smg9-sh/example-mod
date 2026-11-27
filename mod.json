@@ -11,6 +11,16 @@
 	"version": "v1.0.0",
 	"developer": "Steven999MSTK",
 	"description": "Go Pirate Token Hunting BOIII ☠️☠️☠️ (nah, jk. this mod adds the fortnite treasure hunters rewards to daily chests. test your luck!)",
+	"settings": {
+	"chance": {
+		"type": "float",
+		"name": "Drop chance (%)",
+		"default": 5,
+		"min": 0,
+		"max": 100,
+		"control": { "slider": true }
+	}
+	},
 	"dependencies": {
 		"geode.node-ids": ">=v1.23.3"
 	}
