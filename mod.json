@@ -14,7 +14,9 @@
 	"resources": {
 		"files": [
 			"resources/pirate.mpg",
-			"resources/pirate.ogg"
+			"resources/pirate.ogg",
+			"resources/gizmo.mpg",
+			"resources/gizmo.ogg"
 		]
 	},
 	"settings": {
