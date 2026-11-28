@@ -10,7 +10,7 @@
 	"name": "Pirate Token",
 	"version": "v1.0.0",
 	"developer": "Steven999MSTK",
-	"description": "Go Pirate Token Hunting!",
+	"description": "Go Pirate Token Hunting BOIII ☠️☠️☠️ (nah, jk. this mod adds the fortnite treasure hunters rewards to daily chests. test your luck!)",
 	"resources": {
 		"files": [
 			"resources/pirate.mpg",
@@ -27,6 +27,19 @@
 			"min": 0,
 			"max": 100,
 			"control": { "slider": true }
+		},
+		"show-test-buttons": {
+			"type": "bool",
+			"name": "Show test buttons",
+			"description": "Shows a button for each reward on the main menu so you can preview it. Needs a restart.",
+			"default": false,
+			"restart-required": true
+		},
+		"debug-toasts": {
+			"type": "bool",
+			"name": "Debug messages",
+			"description": "Shows small messages at the top of the screen when the chest hooks run and what the drop roll was.",
+			"default": false
 		}
 	},
 	"dependencies": {
