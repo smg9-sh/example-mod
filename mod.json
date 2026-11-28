@@ -10,7 +10,7 @@
 	"name": "Pirate Token",
 	"version": "v1.0.0",
 	"developer": "Steven999MSTK",
-	"description": "Go Pirate Token Hunting BOIII ☠️☠️☠️ (nah, jk. this mod adds the fortnite treasure hunters rewards to daily chests. test your luck!)",
+	"description": "Pirate Token",
 	"settings": {
 	"chance": {
 		"type": "float",
