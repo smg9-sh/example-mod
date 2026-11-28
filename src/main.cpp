@@ -3,6 +3,7 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <random>
 #include <vector>
+#include <algorithm>
 #include <filesystem>
 
 #define PL_MPEG_IMPLEMENTATION
@@ -11,26 +12,30 @@
 using namespace geode::prelude;
 
 // --- tweak these if the look is off ---
-// brightness (0-255) at or below KEY_LOW = fully transparent (the black background)
-// brightness at or above KEY_HIGH = fully opaque; in between = soft edge
+// KEYED clips: brightness at or below KEY_LOW = transparent, at or above KEY_HIGH = opaque
 static const int KEY_LOW = 20;
 static const int KEY_HIGH = 60;
+// FRAMED clips: how much of each edge fades out (0.12 = outer 12%)
+static const float EDGE_FADE = 0.12f;
 // how dark the game behind the clip gets (0 = not at all, 255 = black)
 static const int DIM_AMOUNT = 110;
+// sound played for rewards that have no clip yet (file name without extension)
+static const char* FALLBACK_SOUND = "gizmo";
 // --------------------------------------
 
 struct Item {
     const char* file;   // clip name: <file>.mpg + <file>.ogg
-    const char* name;   // shown on the test button
+    const char* name;   // shown on the test button and in the text popup
     int weight;         // drop weight (higher = more common)
+    bool keyed;         // true = remove black background, false = framed with faded edges
 };
 
 static const Item ITEMS[] = {
-    {"gizmo",     "Sprite Gizmo",   30},
-    {"jamtrack",  "Jam Track",      25},
-    {"backbling", "Backbling",      25},
-    {"loading",   "Loading Screen", 15},
-    {"pirate",    "Pirate Token",    5},
+    {"gizmo",     "Sprite Gizmo",   30, true},
+    {"jamtrack",  "Jam Track",      25, false},
+    {"backbling", "Backbling",      25, false},
+    {"loading",   "Loading Screen", 15, false},
+    {"pirate",    "Pirate Token",    5, true},
 };
 static const int ITEM_COUNT = sizeof(ITEMS) / sizeof(ITEMS[0]);
 
@@ -38,14 +43,16 @@ class VideoPopup : public CCLayerColor {
     plm_t* m_plm = nullptr;
     CCSprite* m_sprite = nullptr;
     std::vector<uint8_t> m_rgba;
-    int m_w = 0, m_h = 0;       // video size in pixels
-    float m_pw = 0, m_ph = 0;   // video size in points (pixels / content scale)
+    std::vector<uint8_t> m_mask;  // edge-fade alpha for framed clips
+    int m_w = 0, m_h = 0;         // video size in pixels
+    float m_pw = 0, m_ph = 0;     // video size in points (pixels / content scale)
+    bool m_keyed = true;
     bool m_closing = false;
 
 public:
-    static VideoPopup* create(std::string const& file) {
+    static VideoPopup* create(std::string const& file, bool keyed) {
         auto ret = new VideoPopup();
-        if (ret->init(file)) {
+        if (ret->init(file, keyed)) {
             ret->autorelease();
             return ret;
         }
@@ -57,8 +64,9 @@ public:
         if (m_plm) plm_destroy(m_plm);
     }
 
-    bool init(std::string const& file) {
+    bool init(std::string const& file, bool keyed) {
         if (!CCLayerColor::initWithColor({0, 0, 0, static_cast<GLubyte>(DIM_AMOUNT)})) return false;
+        m_keyed = keyed;
 
         auto dir = Mod::get()->getResourcesDir();
         auto videoPath = dir / (file + ".mpg");
@@ -72,6 +80,22 @@ public:
         m_h = plm_get_height(m_plm);
         m_rgba.resize(static_cast<size_t>(m_w) * m_h * 4);
         plm_set_video_decode_callback(m_plm, &VideoPopup::onVideoFrame, this);
+
+        // build the edge-fade mask once (used by framed clips)
+        if (!m_keyed) {
+            m_mask.resize(static_cast<size_t>(m_w) * m_h);
+            float fx = std::max(1.f, m_w * EDGE_FADE);
+            float fy = std::max(1.f, m_h * EDGE_FADE);
+            for (int y = 0; y < m_h; y++) {
+                float ty = std::min(1.f, std::min(y, m_h - 1 - y) / fy);
+                for (int x = 0; x < m_w; x++) {
+                    float tx = std::min(1.f, std::min(x, m_w - 1 - x) / fx);
+                    float t = std::min(tx, ty);
+                    float s = t * t * (3.f - 2.f * t);  // smooth fade
+                    m_mask[static_cast<size_t>(y) * m_w + x] = static_cast<uint8_t>(s * 255.f);
+                }
+            }
+        }
 
         // convert pixel size to points so the display area matches the texture
         float factor = CCDirector::get()->getContentScaleFactor();
@@ -112,16 +136,23 @@ public:
     void uploadFrame(plm_frame_t* frame) {
         plm_frame_to_rgba(frame, m_rgba.data(), m_w * 4);
 
-        // luma key: black -> transparent, everything else -> opaque
         size_t pixels = static_cast<size_t>(m_w) * m_h;
-        for (size_t i = 0; i < pixels; i++) {
-            uint8_t* p = &m_rgba[i * 4];
-            int m = std::max(p[0], std::max(p[1], p[2]));
-            int a;
-            if (m <= KEY_LOW) a = 0;
-            else if (m >= KEY_HIGH) a = 255;
-            else a = (m - KEY_LOW) * 255 / (KEY_HIGH - KEY_LOW);
-            p[3] = static_cast<uint8_t>(a);
+        if (m_keyed) {
+            // luma key: black -> transparent, everything else -> opaque
+            for (size_t i = 0; i < pixels; i++) {
+                uint8_t* p = &m_rgba[i * 4];
+                int m = std::max(p[0], std::max(p[1], p[2]));
+                int a;
+                if (m <= KEY_LOW) a = 0;
+                else if (m >= KEY_HIGH) a = 255;
+                else a = (m - KEY_LOW) * 255 / (KEY_HIGH - KEY_LOW);
+                p[3] = static_cast<uint8_t>(a);
+            }
+        } else {
+            // framed: opaque in the middle, faded at the edges
+            for (size_t i = 0; i < pixels; i++) {
+                m_rgba[i * 4 + 3] = m_mask[i];
+            }
         }
 
         auto tex = new CCTexture2D();
@@ -129,7 +160,6 @@ public:
                 m_rgba.data(), kCCTexture2DPixelFormat_RGBA8888,
                 m_w, m_h, CCSize(m_pw, m_ph))) {
             m_sprite->setTexture(tex);
-            // rect is in points; cocos converts it to pixels using the content scale
             m_sprite->setTextureRect(CCRect(0, 0, m_pw, m_ph));
             // normal alpha blend; set after setTexture because it resets the blend mode
             ccBlendFunc blend = {GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
@@ -154,17 +184,33 @@ public:
     }
 };
 
-static void playItem(Item const& item) {
+static bool hasClip(Item const& item) {
     auto path = Mod::get()->getResourcesDir() / (std::string(item.file) + ".mpg");
-    if (!std::filesystem::exists(std::filesystem::path(path.string()))) {
-        FLAlertLayer::create(
-            "Missing video",
-            fmt::format("Couldn't find:\n{}", path.string()),
-            "OK"
-        )->show();
+    return std::filesystem::exists(std::filesystem::path(path.string()));
+}
+
+// shown for rewards that don't have a video yet
+static void showTextFallback(Item const& item) {
+    auto soundPath = Mod::get()->getResourcesDir() / (std::string(FALLBACK_SOUND) + ".ogg");
+    if (std::filesystem::exists(std::filesystem::path(soundPath.string()))) {
+        FMODAudioEngine::sharedEngine()->playEffect(soundPath.string(), 1.f, 1.f, 1.f);
+    }
+    FLAlertLayer::create(
+        "YOU FOUND:",
+        fmt::format(
+            "<cy>{}</c>\n\n(there isn't a clip for this reward yet, sorry! D:)",
+            item.name
+        ),
+        "OK"
+    )->show();
+}
+
+static void playItem(Item const& item) {
+    if (!hasClip(item)) {
+        showTextFallback(item);
         return;
     }
-    auto popup = VideoPopup::create(item.file);
+    auto popup = VideoPopup::create(item.file, item.keyed);
     if (!popup) {
         FLAlertLayer::create(
             "Video error",
@@ -176,6 +222,7 @@ static void playItem(Item const& item) {
     CCDirector::get()->getRunningScene()->addChild(popup, 9999);
 }
 
+// picks a random item by weight (items without a clip still drop, as text)
 static Item const& pickItem() {
     static std::mt19937 rng(std::random_device{}());
     int total = 0;
