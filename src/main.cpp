@@ -12,27 +12,11 @@
 
 using namespace geode::prelude;
 
-// --- tweak these if the look is off ---
-// KEYED clips: brightness at or below KEY_LOW = transparent, at or above KEY_HIGH = opaque
-static const int KEY_LOW = 20;
-static const int KEY_HIGH = 60;
-// FRAMED clips: how much of each edge fades out (0.12 = outer 12%)
-static const float EDGE_FADE = 0.12f;
-// how dark the game behind the clip gets (0 = not at all, 255 = black)
-static const int DIM_AMOUNT = 110;
-// sound played for rewards that have no clip yet (file name without extension)
-static const char* FALLBACK_SOUND = "gizmo";
-// seconds to wait before the animation / popup shows up
-static const float PLAY_DELAY = 2.0f;
-// silence all of the game's music while a video plays
-static const bool MUTE_MUSIC = true;
-// --------------------------------------
-
 struct Item {
-    const char* file;   // clip name: <file>.mpg + <file>.ogg
-    const char* name;   // shown on the test button and in the text popup
-    int weight;         // drop weight (higher = more common)
-    bool keyed;         // true = remove black background, false = framed with faded edges
+    const char* file;
+    const char* name;
+    int weight;
+    bool keyed;
 };
 
 static const Item ITEMS[] = {
@@ -44,16 +28,13 @@ static const Item ITEMS[] = {
 };
 static const int ITEM_COUNT = sizeof(ITEMS) / sizeof(ITEMS[0]);
 
-// true while a video popup is on screen (only one at a time)
 static bool g_videoActive = false;
 
-// small message at the top of the screen, only if "Debug messages" is on in settings
 static void debugToast(std::string const& msg, NotificationIcon icon = NotificationIcon::Info) {
     if (!Mod::get()->getSettingValue<bool>("debug-toasts")) return;
     Notification::create(msg, icon, 3.f)->show();
 }
 
-// runs a function after a delay (lives in the current scene until it fires)
 class DelayedCall : public CCNode {
     std::function<void()> m_fn;
 
@@ -85,11 +66,11 @@ public:
 class VideoPopup : public CCLayerColor {
     plm_t* m_plm = nullptr;
     CCSprite* m_sprite = nullptr;
-    CCTexture2D* m_tex = nullptr;  // created once, reused every frame
+    CCTexture2D* m_tex = nullptr;
     std::vector<uint8_t> m_rgba;
-    std::vector<uint8_t> m_mask;   // edge-fade alpha for framed clips
-    int m_w = 0, m_h = 0;          // video size in pixels
-    float m_pw = 0, m_ph = 0;      // video size in points (pixels / content scale)
+    std::vector<uint8_t> m_mask;
+    int m_w = 0, m_h = 0;
+    float m_pw = 0, m_ph = 0;
     bool m_keyed = true;
     bool m_closing = false;
     bool m_registered = false;
@@ -114,9 +95,8 @@ public:
         if (m_registered) g_videoActive = false;
     }
 
-    // silence all music: volume to 0 AND pause every music channel
     void muteMusic() {
-        if (!MUTE_MUSIC || m_musicMuted) return;
+        if (m_musicMuted) return;
         auto fmod = FMODAudioEngine::sharedEngine();
         m_savedMusicVolume = fmod->getBackgroundMusicVolume();
         fmod->setBackgroundMusicVolume(0.f);
@@ -124,7 +104,6 @@ public:
         m_musicMuted = true;
     }
 
-    // undo muteMusic: resume the music and put the volume back
     void restoreMusic() {
         if (!m_musicMuted) return;
         m_musicMuted = false;
@@ -134,7 +113,7 @@ public:
     }
 
     bool init(std::string const& file, bool keyed) {
-        if (!CCLayerColor::initWithColor({0, 0, 0, static_cast<GLubyte>(DIM_AMOUNT)})) return false;
+        if (!CCLayerColor::initWithColor({0, 0, 0, 110})) return false;
         m_keyed = keyed;
 
         auto dir = Mod::get()->getResourcesDir();
@@ -150,29 +129,26 @@ public:
         m_rgba.assign(static_cast<size_t>(m_w) * m_h * 4, 0);
         plm_set_video_decode_callback(m_plm, &VideoPopup::onVideoFrame, this);
 
-        // build the edge-fade mask once (used by framed clips)
         if (!m_keyed) {
             m_mask.resize(static_cast<size_t>(m_w) * m_h);
-            float fx = std::max(1.f, m_w * EDGE_FADE);
-            float fy = std::max(1.f, m_h * EDGE_FADE);
+            float fx = std::max(1.f, m_w * 0.12f);
+            float fy = std::max(1.f, m_h * 0.12f);
             for (int y = 0; y < m_h; y++) {
                 float ty = std::min(1.f, std::min(y, m_h - 1 - y) / fy);
                 for (int x = 0; x < m_w; x++) {
                     float tx = std::min(1.f, std::min(x, m_w - 1 - x) / fx);
                     float t = std::min(tx, ty);
-                    float s = t * t * (3.f - 2.f * t);  // smooth fade
+                    float s = t * t * (3.f - 2.f * t);
                     m_mask[static_cast<size_t>(y) * m_w + x] = static_cast<uint8_t>(s * 255.f);
                 }
             }
         }
 
-        // convert pixel size to points so the display area matches the texture
         float factor = CCDirector::get()->getContentScaleFactor();
         if (factor < 1.f) factor = 1.f;
         m_pw = m_w / factor;
         m_ph = m_h / factor;
 
-        // one texture for the whole clip; every frame just overwrites its pixels
         m_tex = new CCTexture2D();
         if (!m_tex->initWithData(
                 m_rgba.data(), kCCTexture2DPixelFormat_RGBA8888,
@@ -185,7 +161,6 @@ public:
         m_sprite = CCSprite::create();
         m_sprite->setTexture(m_tex);
         m_sprite->setTextureRect(CCRect(0, 0, m_pw, m_ph));
-        // normal alpha blend; set after setTexture because it resets the blend mode
         ccBlendFunc blend = {GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
         m_sprite->setBlendFunc(blend);
         m_sprite->setPosition({winSize.width / 2, winSize.height / 2});
@@ -203,7 +178,6 @@ public:
         menu->addChild(skip);
         this->addChild(menu);
 
-        // everything below only happens once setup has fully succeeded
         this->muteMusic();
 
         if (std::filesystem::exists(std::filesystem::path(audioPath.string()))) {
@@ -227,24 +201,21 @@ public:
 
         size_t pixels = static_cast<size_t>(m_w) * m_h;
         if (m_keyed) {
-            // luma key: black -> transparent, everything else -> opaque
             for (size_t i = 0; i < pixels; i++) {
                 uint8_t* p = &m_rgba[i * 4];
                 int m = std::max(p[0], std::max(p[1], p[2]));
                 int a;
-                if (m <= KEY_LOW) a = 0;
-                else if (m >= KEY_HIGH) a = 255;
-                else a = (m - KEY_LOW) * 255 / (KEY_HIGH - KEY_LOW);
+                if (m <= 20) a = 0;
+                else if (m >= 60) a = 255;
+                else a = (m - 20) * 255 / 40;
                 p[3] = static_cast<uint8_t>(a);
             }
         } else {
-            // framed: opaque in the middle, faded at the edges
             for (size_t i = 0; i < pixels; i++) {
                 m_rgba[i * 4 + 3] = m_mask[i];
             }
         }
 
-        // overwrite the existing texture's pixels instead of making a new texture
         glBindTexture(GL_TEXTURE_2D, m_tex->getName());
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_w, m_h, GL_RGBA, GL_UNSIGNED_BYTE, m_rgba.data());
     }
@@ -271,9 +242,8 @@ static bool hasClip(Item const& item) {
     return std::filesystem::exists(std::filesystem::path(path.string()));
 }
 
-// shown for rewards that don't have a video yet
 static void showTextFallback(Item const& item) {
-    auto soundPath = Mod::get()->getResourcesDir() / (std::string(FALLBACK_SOUND) + ".ogg");
+    auto soundPath = Mod::get()->getResourcesDir() / std::string("gizmo.ogg");
     if (std::filesystem::exists(std::filesystem::path(soundPath.string()))) {
         FMODAudioEngine::sharedEngine()->playEffect(soundPath.string(), 1.f, 1.f, 1.f);
     }
@@ -287,9 +257,7 @@ static void showTextFallback(Item const& item) {
     )->show();
 }
 
-// shows the reward right now (no delay)
 static void startItem(Item const& item) {
-    // only one video at a time: ignore new ones while one is playing
     if (g_videoActive) return;
 
     if (!hasClip(item)) {
@@ -308,16 +276,14 @@ static void startItem(Item const& item) {
     CCDirector::get()->getRunningScene()->addChild(popup, 9999);
 }
 
-// waits PLAY_DELAY seconds, then shows the reward
 static void playItem(Item const& item) {
     if (g_videoActive) return;
     Item const* ptr = &item;
-    DelayedCall::run(PLAY_DELAY, [ptr]() {
+    DelayedCall::run(2.f, [ptr]() {
         startItem(*ptr);
     });
 }
 
-// picks a random item by weight (items without a clip still drop, as text)
 static Item const& pickItem() {
     static std::mt19937 rng(std::random_device{}());
     int total = 0;
@@ -330,8 +296,6 @@ static Item const& pickItem() {
     return ITEMS[0];
 }
 
-// Hooks several functions of the chest flow. The drop roll happens once per chest,
-// on whichever one runs first. With "Debug messages" on, each one also shows a toast.
 class $modify(TreasureRewardLayer, RewardUnlockLayer) {
     struct Fields {
         bool rolled = false;
@@ -394,7 +358,6 @@ class $modify(TestMenu, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
 
-        // test buttons only show if "Show test buttons" is on in settings
         if (!Mod::get()->getSettingValue<bool>("show-test-buttons")) return true;
 
         auto menu = CCMenu::create();
