@@ -42,6 +42,12 @@ static const int ITEM_COUNT = sizeof(ITEMS) / sizeof(ITEMS[0]);
 // true while a video popup is on screen (only one at a time)
 static bool g_videoActive = false;
 
+// small message at the top of the screen, only if "Debug messages" is on in settings
+static void debugToast(std::string const& msg, NotificationIcon icon = NotificationIcon::Info) {
+    if (!Mod::get()->getSettingValue<bool>("debug-toasts")) return;
+    Notification::create(msg, icon, 3.f)->show();
+}
+
 class VideoPopup : public CCLayerColor {
     plm_t* m_plm = nullptr;
     CCSprite* m_sprite = nullptr;
@@ -254,18 +260,15 @@ static Item const& pickItem() {
     return ITEMS[0];
 }
 
-// Hooks several functions of the chest flow. Each one shows a debug toast when it
-// runs, and the drop roll happens once per chest, on whichever runs first.
+// Hooks several functions of the chest flow. The drop roll happens once per chest,
+// on whichever one runs first. With "Debug messages" on, each one also shows a toast.
 class $modify(TreasureRewardLayer, RewardUnlockLayer) {
     struct Fields {
         bool rolled = false;
     };
 
     void tryRoll(char const* from) {
-        // DEBUG: remove once we know which function to keep
-        Notification::create(
-            fmt::format("DEBUG: {} called", from), NotificationIcon::Info, 3.f
-        )->show();
+        debugToast(fmt::format("DEBUG: {} called", from));
 
         if (m_fields->rolled) return;
         m_fields->rolled = true;
@@ -276,20 +279,17 @@ class $modify(TreasureRewardLayer, RewardUnlockLayer) {
         double roll = dist(rng);
         bool hit = roll < chance;
 
-        // DEBUG: remove once we know which function to keep
-        Notification::create(
+        debugToast(
             fmt::format("DEBUG: rolled {:.1f} vs chance {:.1f} -> {}", roll, chance, hit ? "HIT" : "miss"),
-            hit ? NotificationIcon::Success : NotificationIcon::Warning,
-            3.f
-        )->show();
+            hit ? NotificationIcon::Success : NotificationIcon::Warning
+        );
 
         if (hit) playItem(pickItem());
     }
 
     bool init(int chestID, RewardsPage* page) {
         if (!RewardUnlockLayer::init(chestID, page)) return false;
-        // DEBUG: remove once we know which function to keep
-        Notification::create("DEBUG: chest screen opened (init)", NotificationIcon::Info, 3.f)->show();
+        debugToast("DEBUG: chest screen opened (init)");
         return true;
     }
 
@@ -323,6 +323,9 @@ class $modify(TreasureRewardLayer, RewardUnlockLayer) {
 class $modify(TestMenu, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
+
+        // test buttons only show if "Show test buttons" is on in settings
+        if (!Mod::get()->getSettingValue<bool>("show-test-buttons")) return true;
 
         auto menu = CCMenu::create();
         menu->setPosition({0, 0});
