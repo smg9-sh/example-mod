@@ -4,6 +4,7 @@
 #include <random>
 #include <vector>
 #include <algorithm>
+#include <functional>
 #include <filesystem>
 
 #define PL_MPEG_IMPLEMENTATION
@@ -21,6 +22,10 @@ static const float EDGE_FADE = 0.12f;
 static const int DIM_AMOUNT = 110;
 // sound played for rewards that have no clip yet (file name without extension)
 static const char* FALLBACK_SOUND = "gizmo";
+// seconds to wait before the animation / popup shows up
+static const float PLAY_DELAY = 1.0f;
+// mute the game's music while a video plays
+static const bool MUTE_MUSIC = true;
 // --------------------------------------
 
 struct Item {
@@ -48,6 +53,35 @@ static void debugToast(std::string const& msg, NotificationIcon icon = Notificat
     Notification::create(msg, icon, 3.f)->show();
 }
 
+// runs a function after a delay (lives in the current scene until it fires)
+class DelayedCall : public CCNode {
+    std::function<void()> m_fn;
+
+public:
+    static void run(float delay, std::function<void()> fn) {
+        auto scene = CCDirector::get()->getRunningScene();
+        if (!scene) return;
+        auto node = new DelayedCall();
+        if (node->init()) {
+            node->autorelease();
+            node->m_fn = std::move(fn);
+            scene->addChild(node);
+            node->scheduleOnce(schedule_selector(DelayedCall::fire), delay);
+        } else {
+            delete node;
+        }
+    }
+
+    void fire(float) {
+        auto fn = std::move(m_fn);
+        m_fn = nullptr;
+        this->retain();
+        this->removeFromParentAndCleanup(true);
+        if (fn) fn();
+        this->release();
+    }
+};
+
 class VideoPopup : public CCLayerColor {
     plm_t* m_plm = nullptr;
     CCSprite* m_sprite = nullptr;
@@ -59,6 +93,8 @@ class VideoPopup : public CCLayerColor {
     bool m_keyed = true;
     bool m_closing = false;
     bool m_registered = false;
+    bool m_musicMuted = false;
+    float m_savedMusicVolume = 1.f;
 
 public:
     static VideoPopup* create(std::string const& file, bool keyed) {
@@ -74,7 +110,22 @@ public:
     ~VideoPopup() {
         if (m_plm) plm_destroy(m_plm);
         if (m_tex) m_tex->release();
+        this->restoreMusic();
         if (m_registered) g_videoActive = false;
+    }
+
+    void muteMusic() {
+        if (!MUTE_MUSIC || m_musicMuted) return;
+        auto fmod = FMODAudioEngine::sharedEngine();
+        m_savedMusicVolume = fmod->getBackgroundMusicVolume();
+        fmod->setBackgroundMusicVolume(0.f);
+        m_musicMuted = true;
+    }
+
+    void restoreMusic() {
+        if (!m_musicMuted) return;
+        m_musicMuted = false;
+        FMODAudioEngine::sharedEngine()->setBackgroundMusicVolume(m_savedMusicVolume);
     }
 
     bool init(std::string const& file, bool keyed) {
@@ -147,6 +198,9 @@ public:
         menu->addChild(skip);
         this->addChild(menu);
 
+        // everything below only happens once setup has fully succeeded
+        this->muteMusic();
+
         if (std::filesystem::exists(std::filesystem::path(audioPath.string()))) {
             FMODAudioEngine::sharedEngine()->playEffect(audioPath.string(), 1.f, 1.f, 1.f);
         }
@@ -201,6 +255,7 @@ public:
     void close() {
         if (m_closing) return;
         m_closing = true;
+        this->restoreMusic();
         this->unscheduleUpdate();
         this->removeFromParentAndCleanup(true);
     }
@@ -227,7 +282,8 @@ static void showTextFallback(Item const& item) {
     )->show();
 }
 
-static void playItem(Item const& item) {
+// shows the reward right now (no delay)
+static void startItem(Item const& item) {
     // only one video at a time: ignore new ones while one is playing
     if (g_videoActive) return;
 
@@ -245,6 +301,15 @@ static void playItem(Item const& item) {
         return;
     }
     CCDirector::get()->getRunningScene()->addChild(popup, 9999);
+}
+
+// waits PLAY_DELAY seconds, then shows the reward
+static void playItem(Item const& item) {
+    if (g_videoActive) return;
+    Item const* ptr = &item;
+    DelayedCall::run(PLAY_DELAY, [ptr]() {
+        startItem(*ptr);
+    });
 }
 
 // picks a random item by weight (items without a clip still drop, as text)
