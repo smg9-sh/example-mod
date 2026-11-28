@@ -10,16 +10,22 @@
 	"name": "Pirate Token",
 	"version": "v1.0.0",
 	"developer": "Steven999MSTK",
-	"description": "Pirate Token",
+	"description": "Go Pirate Token Hunting!",
+	"resources": {
+		"files": [
+			"resources/pirate.mpg",
+			"resources/pirate.ogg"
+		]
+	},
 	"settings": {
-	"chance": {
-		"type": "float",
-		"name": "Drop chance (%)",
-		"default": 5,
-		"min": 0,
-		"max": 100,
-		"control": { "slider": true }
-	}
+		"chance": {
+			"type": "float",
+			"name": "Drop chance (%)",
+			"default": 5,
+			"min": 0,
+			"max": 100,
+			"control": { "slider": true }
+		}
 	},
 	"dependencies": {
 		"geode.node-ids": ">=v1.23.3"
