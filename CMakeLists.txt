@@ -26,3 +26,10 @@ add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 # Set up dependencies, resources, and link Geode.
 setup_geode_mod(${PROJECT_NAME})
+CPMAddPackage(
+    NAME pl_mpeg
+    GITHUB_REPOSITORY phoboslab/pl_mpeg
+    GIT_TAG master
+    DOWNLOAD_ONLY YES
+)
+target_include_directories(${PROJECT_NAME} PRIVATE ${pl_mpeg_SOURCE_DIR})
