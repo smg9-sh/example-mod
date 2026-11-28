@@ -38,7 +38,8 @@ class VideoPopup : public CCLayerColor {
     plm_t* m_plm = nullptr;
     CCSprite* m_sprite = nullptr;
     std::vector<uint8_t> m_rgba;
-    int m_w = 0, m_h = 0;
+    int m_w = 0, m_h = 0;       // video size in pixels
+    float m_pw = 0, m_ph = 0;   // video size in points (pixels / content scale)
     bool m_closing = false;
 
 public:
@@ -72,11 +73,17 @@ public:
         m_rgba.resize(static_cast<size_t>(m_w) * m_h * 4);
         plm_set_video_decode_callback(m_plm, &VideoPopup::onVideoFrame, this);
 
+        // convert pixel size to points so the display area matches the texture
+        float factor = CCDirector::get()->getContentScaleFactor();
+        if (factor < 1.f) factor = 1.f;
+        m_pw = m_w / factor;
+        m_ph = m_h / factor;
+
         auto winSize = CCDirector::get()->getWinSize();
 
         m_sprite = CCSprite::create();
         m_sprite->setPosition({winSize.width / 2, winSize.height / 2});
-        float scale = std::min(winSize.width * 0.9f / m_w, winSize.height * 0.9f / m_h);
+        float scale = std::min(winSize.width * 0.9f / m_pw, winSize.height * 0.9f / m_ph);
         m_sprite->setScale(scale);
         this->addChild(m_sprite);
 
@@ -120,9 +127,10 @@ public:
         auto tex = new CCTexture2D();
         if (tex->initWithData(
                 m_rgba.data(), kCCTexture2DPixelFormat_RGBA8888,
-                m_w, m_h, CCSize(m_w, m_h))) {
+                m_w, m_h, CCSize(m_pw, m_ph))) {
             m_sprite->setTexture(tex);
-            m_sprite->setTextureRect(CCRect(0, 0, m_w, m_h));
+            // rect is in points; cocos converts it to pixels using the content scale
+            m_sprite->setTextureRect(CCRect(0, 0, m_pw, m_ph));
             // normal alpha blend; set after setTexture because it resets the blend mode
             ccBlendFunc blend = {GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
             m_sprite->setBlendFunc(blend);
