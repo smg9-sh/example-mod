@@ -81,7 +81,7 @@ public:
         menu->addChild(skip);
         this->addChild(menu);
 
-        if (std::filesystem::exists(audioPath)) {
+        if (std::filesystem::exists(std::filesystem::path(audioPath.string()))) {
             FMODAudioEngine::sharedEngine()->playEffect(audioPath.string(), 1.f, 1.f, 1.f);
         }
 
@@ -123,7 +123,7 @@ public:
 
 static void playItem(Item const& item) {
     auto path = Mod::get()->getResourcesDir() / (std::string(item.file) + ".mpg");
-    if (!std::filesystem::exists(path)) {
+    if (!std::filesystem::exists(std::filesystem::path(path.string()))) {
         FLAlertLayer::create(
             "Missing video",
             fmt::format("Couldn't find:\n{}", path.string()),
