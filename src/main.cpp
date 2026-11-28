@@ -10,6 +10,15 @@
 
 using namespace geode::prelude;
 
+// --- tweak these if the look is off ---
+// brightness (0-255) at or below KEY_LOW = fully transparent (the black background)
+// brightness at or above KEY_HIGH = fully opaque; in between = soft edge
+static const int KEY_LOW = 20;
+static const int KEY_HIGH = 60;
+// how dark the game behind the clip gets (0 = not at all, 255 = black)
+static const int DIM_AMOUNT = 110;
+// --------------------------------------
+
 struct Item {
     const char* file;   // clip name: <file>.mpg + <file>.ogg
     const char* name;   // shown on the test button
@@ -48,8 +57,7 @@ public:
     }
 
     bool init(std::string const& file) {
-        // light dim: the video's black parts show the game behind them
-        if (!CCLayerColor::initWithColor({0, 0, 0, 110})) return false;
+        if (!CCLayerColor::initWithColor({0, 0, 0, static_cast<GLubyte>(DIM_AMOUNT)})) return false;
 
         auto dir = Mod::get()->getResourcesDir();
         auto videoPath = dir / (file + ".mpg");
@@ -96,15 +104,27 @@ public:
 
     void uploadFrame(plm_frame_t* frame) {
         plm_frame_to_rgba(frame, m_rgba.data(), m_w * 4);
+
+        // luma key: black -> transparent, everything else -> opaque
+        size_t pixels = static_cast<size_t>(m_w) * m_h;
+        for (size_t i = 0; i < pixels; i++) {
+            uint8_t* p = &m_rgba[i * 4];
+            int m = std::max(p[0], std::max(p[1], p[2]));
+            int a;
+            if (m <= KEY_LOW) a = 0;
+            else if (m >= KEY_HIGH) a = 255;
+            else a = (m - KEY_LOW) * 255 / (KEY_HIGH - KEY_LOW);
+            p[3] = static_cast<uint8_t>(a);
+        }
+
         auto tex = new CCTexture2D();
         if (tex->initWithData(
                 m_rgba.data(), kCCTexture2DPixelFormat_RGBA8888,
                 m_w, m_h, CCSize(m_w, m_h))) {
             m_sprite->setTexture(tex);
             m_sprite->setTextureRect(CCRect(0, 0, m_w, m_h));
-            // screen blend: black = invisible. Must be set after setTexture,
-            // because changing the texture resets the blend mode.
-            ccBlendFunc blend = {GL_ONE, GL_ONE_MINUS_SRC_COLOR};
+            // normal alpha blend; set after setTexture because it resets the blend mode
+            ccBlendFunc blend = {GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
             m_sprite->setBlendFunc(blend);
         }
         tex->release();
