@@ -39,15 +39,20 @@ static const Item ITEMS[] = {
 };
 static const int ITEM_COUNT = sizeof(ITEMS) / sizeof(ITEMS[0]);
 
+// true while a video popup is on screen (only one at a time)
+static bool g_videoActive = false;
+
 class VideoPopup : public CCLayerColor {
     plm_t* m_plm = nullptr;
     CCSprite* m_sprite = nullptr;
+    CCTexture2D* m_tex = nullptr;  // created once, reused every frame
     std::vector<uint8_t> m_rgba;
-    std::vector<uint8_t> m_mask;  // edge-fade alpha for framed clips
-    int m_w = 0, m_h = 0;         // video size in pixels
-    float m_pw = 0, m_ph = 0;     // video size in points (pixels / content scale)
+    std::vector<uint8_t> m_mask;   // edge-fade alpha for framed clips
+    int m_w = 0, m_h = 0;          // video size in pixels
+    float m_pw = 0, m_ph = 0;      // video size in points (pixels / content scale)
     bool m_keyed = true;
     bool m_closing = false;
+    bool m_registered = false;
 
 public:
     static VideoPopup* create(std::string const& file, bool keyed) {
@@ -62,6 +67,8 @@ public:
 
     ~VideoPopup() {
         if (m_plm) plm_destroy(m_plm);
+        if (m_tex) m_tex->release();
+        if (m_registered) g_videoActive = false;
     }
 
     bool init(std::string const& file, bool keyed) {
@@ -78,7 +85,7 @@ public:
         plm_set_loop(m_plm, false);
         m_w = plm_get_width(m_plm);
         m_h = plm_get_height(m_plm);
-        m_rgba.resize(static_cast<size_t>(m_w) * m_h * 4);
+        m_rgba.assign(static_cast<size_t>(m_w) * m_h * 4, 0);
         plm_set_video_decode_callback(m_plm, &VideoPopup::onVideoFrame, this);
 
         // build the edge-fade mask once (used by framed clips)
@@ -103,9 +110,22 @@ public:
         m_pw = m_w / factor;
         m_ph = m_h / factor;
 
+        // one texture for the whole clip; every frame just overwrites its pixels
+        m_tex = new CCTexture2D();
+        if (!m_tex->initWithData(
+                m_rgba.data(), kCCTexture2DPixelFormat_RGBA8888,
+                m_w, m_h, CCSize(m_pw, m_ph))) {
+            return false;
+        }
+
         auto winSize = CCDirector::get()->getWinSize();
 
         m_sprite = CCSprite::create();
+        m_sprite->setTexture(m_tex);
+        m_sprite->setTextureRect(CCRect(0, 0, m_pw, m_ph));
+        // normal alpha blend; set after setTexture because it resets the blend mode
+        ccBlendFunc blend = {GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
+        m_sprite->setBlendFunc(blend);
         m_sprite->setPosition({winSize.width / 2, winSize.height / 2});
         float scale = std::min(winSize.width * 0.9f / m_pw, winSize.height * 0.9f / m_ph);
         m_sprite->setScale(scale);
@@ -125,6 +145,9 @@ public:
             FMODAudioEngine::sharedEngine()->playEffect(audioPath.string(), 1.f, 1.f, 1.f);
         }
 
+        g_videoActive = true;
+        m_registered = true;
+
         this->scheduleUpdate();
         return true;
     }
@@ -134,6 +157,7 @@ public:
     }
 
     void uploadFrame(plm_frame_t* frame) {
+        if (!m_tex) return;
         plm_frame_to_rgba(frame, m_rgba.data(), m_w * 4);
 
         size_t pixels = static_cast<size_t>(m_w) * m_h;
@@ -155,17 +179,9 @@ public:
             }
         }
 
-        auto tex = new CCTexture2D();
-        if (tex->initWithData(
-                m_rgba.data(), kCCTexture2DPixelFormat_RGBA8888,
-                m_w, m_h, CCSize(m_pw, m_ph))) {
-            m_sprite->setTexture(tex);
-            m_sprite->setTextureRect(CCRect(0, 0, m_pw, m_ph));
-            // normal alpha blend; set after setTexture because it resets the blend mode
-            ccBlendFunc blend = {GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA};
-            m_sprite->setBlendFunc(blend);
-        }
-        tex->release();
+        // overwrite the existing texture's pixels instead of making a new texture
+        glBindTexture(GL_TEXTURE_2D, m_tex->getName());
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_w, m_h, GL_RGBA, GL_UNSIGNED_BYTE, m_rgba.data());
     }
 
     void update(float dt) override {
@@ -206,6 +222,9 @@ static void showTextFallback(Item const& item) {
 }
 
 static void playItem(Item const& item) {
+    // only one video at a time: ignore new ones while one is playing
+    if (g_videoActive) return;
+
     if (!hasClip(item)) {
         showTextFallback(item);
         return;
