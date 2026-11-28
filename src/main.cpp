@@ -48,7 +48,8 @@ public:
     }
 
     bool init(std::string const& file) {
-        if (!CCLayerColor::initWithColor({0, 0, 0, 230})) return false;
+        // light dim: the video's black parts show the game behind them
+        if (!CCLayerColor::initWithColor({0, 0, 0, 110})) return false;
 
         auto dir = Mod::get()->getResourcesDir();
         auto videoPath = dir / (file + ".mpg");
@@ -101,6 +102,10 @@ public:
                 m_w, m_h, CCSize(m_w, m_h))) {
             m_sprite->setTexture(tex);
             m_sprite->setTextureRect(CCRect(0, 0, m_w, m_h));
+            // screen blend: black = invisible. Must be set after setTexture,
+            // because changing the texture resets the blend mode.
+            ccBlendFunc blend = {GL_ONE, GL_ONE_MINUS_SRC_COLOR};
+            m_sprite->setBlendFunc(blend);
         }
         tex->release();
     }
