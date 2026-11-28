@@ -254,25 +254,69 @@ static Item const& pickItem() {
     return ITEMS[0];
 }
 
+// Hooks several functions of the chest flow. Each one shows a debug toast when it
+// runs, and the drop roll happens once per chest, on whichever runs first.
 class $modify(TreasureRewardLayer, RewardUnlockLayer) {
-    bool init(int chestID, RewardsPage* page) {
-        if (!RewardUnlockLayer::init(chestID, page)) return false;
-        // DEBUG: remove once we know the chest hook works
-        Notification::create("DEBUG: chest screen opened (init)", NotificationIcon::Info, 3.f)->show();
-        return true;
-    }
+    struct Fields {
+        bool rolled = false;
+    };
 
-    void showCollectReward(GJRewardItem* item) {
-        RewardUnlockLayer::showCollectReward(item);
-        // DEBUG: remove once we know the chest hook works
-        Notification::create("DEBUG: reward collected (showCollectReward)", NotificationIcon::Success, 3.f)->show();
+    void tryRoll(char const* from) {
+        // DEBUG: remove once we know which function to keep
+        Notification::create(
+            fmt::format("DEBUG: {} called", from), NotificationIcon::Info, 3.f
+        )->show();
+
+        if (m_fields->rolled) return;
+        m_fields->rolled = true;
 
         static std::mt19937 rng(std::random_device{}());
         std::uniform_real_distribution<double> dist(0.0, 100.0);
         double chance = Mod::get()->getSettingValue<double>("chance");
-        if (dist(rng) < chance) {
-            playItem(pickItem());
-        }
+        double roll = dist(rng);
+        bool hit = roll < chance;
+
+        // DEBUG: remove once we know which function to keep
+        Notification::create(
+            fmt::format("DEBUG: rolled {:.1f} vs chance {:.1f} -> {}", roll, chance, hit ? "HIT" : "miss"),
+            hit ? NotificationIcon::Success : NotificationIcon::Warning,
+            3.f
+        )->show();
+
+        if (hit) playItem(pickItem());
+    }
+
+    bool init(int chestID, RewardsPage* page) {
+        if (!RewardUnlockLayer::init(chestID, page)) return false;
+        // DEBUG: remove once we know which function to keep
+        Notification::create("DEBUG: chest screen opened (init)", NotificationIcon::Info, 3.f)->show();
+        return true;
+    }
+
+    bool showCollectReward(GJRewardItem* item) {
+        bool result = RewardUnlockLayer::showCollectReward(item);
+        this->tryRoll("showCollectReward");
+        return result;
+    }
+
+    void playRewardEffect() {
+        RewardUnlockLayer::playRewardEffect();
+        this->tryRoll("playRewardEffect");
+    }
+
+    void step2() {
+        RewardUnlockLayer::step2();
+        this->tryRoll("step2");
+    }
+
+    void step3() {
+        RewardUnlockLayer::step3();
+        this->tryRoll("step3");
+    }
+
+    void showCloseButton() {
+        RewardUnlockLayer::showCloseButton();
+        this->tryRoll("showCloseButton");
     }
 };
 
