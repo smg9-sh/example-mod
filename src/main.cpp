@@ -23,8 +23,8 @@ static const int DIM_AMOUNT = 110;
 // sound played for rewards that have no clip yet (file name without extension)
 static const char* FALLBACK_SOUND = "gizmo";
 // seconds to wait before the animation / popup shows up
-static const float PLAY_DELAY = 1.0f;
-// mute the game's music while a video plays
+static const float PLAY_DELAY = 2.0f;
+// silence all of the game's music while a video plays
 static const bool MUTE_MUSIC = true;
 // --------------------------------------
 
@@ -114,18 +114,23 @@ public:
         if (m_registered) g_videoActive = false;
     }
 
+    // silence all music: volume to 0 AND pause every music channel
     void muteMusic() {
         if (!MUTE_MUSIC || m_musicMuted) return;
         auto fmod = FMODAudioEngine::sharedEngine();
         m_savedMusicVolume = fmod->getBackgroundMusicVolume();
         fmod->setBackgroundMusicVolume(0.f);
+        fmod->pauseAllMusic(true);
         m_musicMuted = true;
     }
 
+    // undo muteMusic: resume the music and put the volume back
     void restoreMusic() {
         if (!m_musicMuted) return;
         m_musicMuted = false;
-        FMODAudioEngine::sharedEngine()->setBackgroundMusicVolume(m_savedMusicVolume);
+        auto fmod = FMODAudioEngine::sharedEngine();
+        fmod->resumeAllMusic();
+        fmod->setBackgroundMusicVolume(m_savedMusicVolume);
     }
 
     bool init(std::string const& file, bool keyed) {
